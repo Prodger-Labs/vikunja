@@ -1,0 +1,108 @@
+name: live-refresh
+# Prodger-Labs/vikunja is a fork that carries one patch: the live-refresh branch (the frontend polls open task views, see
+# frontend/src/composables/useLiveRefresh.ts). This file lives on the default branch only: `schedule` runs from there, and a push
+# of a rebased branch that CREATES a workflow file is refused for GITHUB_TOKEN.
+#
+# Nightly or on demand: find the newest upstream release tag, rebase the patch onto it if the branch is behind (an issue is opened
+# if it conflicts), then build ghcr.io/prodger-labs/vikunja:<version>-live.<run number> unless that source already has an image.
+# Why GitHub-hosted: the fork is public (a fork of a public repository cannot be made private) and the Docker runner pool never
+# admits a public repository. Hosted minutes are free for public repositories.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Upstream tag to base on (default: the latest release)"
+        required: false
+        default: ""
+      branch:
+        description: "Branch carrying the patch"
+        required: false
+        default: live-refresh
+      force:
+        description: "Build even if this source already has an image"
+        type: boolean
+        required: false
+        default: false
+permissions:
+  contents: write
+  packages: write
+  issues: write
+concurrency:
+  group: live-refresh
+  cancel-in-progress: false
+env:
+  IMAGE: ghcr.io/prodger-labs/vikunja
+  UPSTREAM: go-vikunja/vikunja
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ inputs.branch || 'live-refresh' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: Rebase the patch onto the newest release
+        id: rebase
+        env:
+          TAG_IN: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          tag=${TAG_IN:-$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)}
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $tag"; exit 1; }
+          git fetch -q --no-tags "https://github.com/$UPSTREAM.git" "refs/tags/$tag:refs/tags/$tag"
+          git fetch -q --no-tags --unshallow origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" || git fetch -q --no-tags origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+          if git merge-base --is-ancestor "$tag" "origin/$BRANCH"; then
+            echo "$BRANCH already sits on $tag"
+            head=$(git rev-parse "origin/$BRANCH")
+          else
+            # Make the tag ref server side (upstream's commits already exist in the fork network), so the push below carries only
+            # our patch commit and not upstream's workflow changes, which GITHUB_TOKEN may not push.
+            sha=$(git rev-parse "$tag^{commit}")
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha" >/dev/null 2>&1 || true
+            base=$(git merge-base "origin/$BRANCH" "$tag")
+            n=$(git rev-list --count "$base..origin/$BRANCH")
+            if [ "$n" -lt 1 ] || [ "$n" -gt 3 ]; then
+              echo "::error::expected 1 to 3 patch commits above the upstream base, found $n"
+              exit 1
+            fi
+            git checkout -q -B rebased "$tag"
+            if ! git cherry-pick "$base..origin/$BRANCH"; then
+              git cherry-pick --abort || true
+              gh issue create --title "live-refresh does not rebase onto $tag" \
+                --body "The cherry-pick of $BRANCH onto upstream $tag conflicts. Rebase it by hand and push it, then run the workflow: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+              exit 1
+            fi
+            git push --force-with-lease="$BRANCH:$(git rev-parse "origin/$BRANCH")" origin "rebased:refs/heads/$BRANCH"
+            head=$(git rev-parse HEAD)
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+      - name: Build and push the image
+        env:
+          TAG: ${{ steps.rebase.outputs.tag }}
+          HEAD: ${{ steps.rebase.outputs.head }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          src="src-${HEAD:0:12}"
+          if [ "$FORCE" != "true" ] && docker buildx imagetools inspect "$IMAGE:$src" >/dev/null 2>&1; then
+            echo "$IMAGE:$src exists, nothing to build" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          ver="${TAG#v}-live.$GITHUB_RUN_NUMBER"
+          git checkout -q "$HEAD"
+          docker buildx build --platform linux/amd64 \
+            --build-arg "RELEASE_VERSION=v$ver" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$ver" \
+            -t "$IMAGE:$ver" -t "$IMAGE:$src" --push .
+          digest=$(docker buildx imagetools inspect "$IMAGE:$ver" --format '{{json .Manifest}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+          echo "Built $IMAGE:$ver@$digest" | tee -a "$GITHUB_STEP_SUMMARY"
