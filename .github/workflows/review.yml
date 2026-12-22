@@ -1,0 +1,55 @@
+name: Claude PR review
+
+# A thin caller: all the logic is in Prodger-Labs/repo-template (.github/workflows/claude-review.yml), pinned by commit. Named review.yml
+# and not claude-review.yml on purpose: the shared file skips itself when a file of that name runs outside repo-template. The check
+# names are the ones every other repo reports: `claude / review` and `review`.
+#
+# This repo is a public fork, so three things differ from the private repos' callers (repo-template README, "Reviewer runners"):
+#   - the runner groups refuse a public repo, so the repo variable CI_REVIEW_RUNNER must be `["ubuntu-latest"]` for the `claude` job;
+#   - the org variables and secrets are private to private repos, so the four secrets below must be shared with this repo;
+#   - until CI_REVIEW_RUNNER is set the `claude` job is skipped (it would otherwise wait 24 hours for a runner that never comes), and
+#     `review` passes on skipped, as it does for a pull request from a fork.
+# A pull request from a fork gets no secrets, so the shared workflow skips it.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+# One review per pull request at a time: a new push makes the review of the old head moot.
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  claude:
+    if: ${{ vars.CI_REVIEW_RUNNER != '' }}
+    permissions:
+      contents: write # approve and arm auto-merge
+      pull-requests: write # post the review
+      checks: read # read CI state before approving
+    # Pinned by commit, the head of repo-template's main when this was written. Moving the pin is a pull request.
+    uses: Prodger-Labs/repo-template/.github/workflows/claude-review.yml@d9c53306ef358404b9f85a6d34a9950ecd40636c # main
+    # The four secrets the review needs and nothing else. Never AUTOMERGE_PAT: anything handed to this job is readable by every
+    # pull request workflow. A secret this repo lacks arrives empty, which the shared workflow treats as absent.
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CI_REVIEWER_API_KEY: ${{ secrets.CI_REVIEWER_API_KEY }}
+      REVIEWER_APP_ID: ${{ secrets.REVIEWER_APP_ID }}
+      REVIEWER_APP_PRIVATE_KEY: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
+
+  # A reusable-workflow call reports as `claude / review`. This job re-reports the outcome under the name `review`, which a ruleset
+  # can require. `skipped` passes (a fork's pull request, or no runner variable yet).
+  review:
+    name: review
+    needs: claude
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report the review result
+        env:
+          RESULT: ${{ needs.claude.result }}
+        run: |
+          echo "claude review: $RESULT"
+          [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ]
