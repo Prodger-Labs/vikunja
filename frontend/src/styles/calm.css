@@ -1,0 +1,121 @@
+/*
+ * Prodger-Labs fork: calmer theme. Loaded after App.vue in main.ts. To revert, delete this file and its import.
+ *
+ * Self-hosts Inter (OFL, see assets/fonts/Inter-OFL.txt), overrides Vikunja's existing custom properties
+ * (one accent, softer greys) and sets the kanban column width.
+ * The `html` prefix raises specificity so these win whatever order the stylesheets load in.
+ * The font stack is set in common-imports.scss ($family-sans-serif and $vikunja-font).
+ * The woff2 files are Inter Variable 5.3.2 from @fontsource-variable/inter (latin and latin-ext subsets).
+ */
+
+@font-face {
+	font-family: 'Inter Variable';
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 900;
+	src: url('../assets/fonts/inter-latin-ext-wght-normal.woff2') format('woff2-variations');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+	font-family: 'Inter Variable';
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 900;
+	src: url('../assets/fonts/inter-latin-wght-normal.woff2') format('woff2-variations');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+html:root {
+	/* Softer, cooler greys (hue 220, low saturation) */
+	--grey-50: hsl(220, 20%, 98.5%);
+	--grey-100-hsl: 220, 16%, 96%;
+	--grey-100: hsl(var(--grey-100-hsl));
+	--grey-200: hsl(220, 14%, 91%);
+	--grey-300: hsl(220, 12%, 85%);
+	--grey-400: hsl(220, 10%, 66%);
+	--grey-500-hsl: 220, 9%, 44%;
+	--grey-500: hsl(var(--grey-500-hsl));
+	--grey-600: hsl(220, 11%, 34%);
+	--grey-700: hsl(220, 13%, 27%);
+	--grey-800: hsl(220, 16%, 19%);
+	--grey-900: hsl(220, 20%, 13%);
+	--text: var(--grey-700);
+	--text-strong: var(--grey-800);
+	--text-muted: hsl(220, 9%, 40%);
+
+	/* The one accent: a muted blue. White text on it is above 4.5:1 */
+	--primary-h: 222deg;
+	--primary-s: 48%;
+	--primary-l: 46%;
+
+	/* Quieter status colours. The -text variants keep their darker lightness for readable text */
+	--success-s: 45%;
+	--success-l: 44%;
+	--danger-s: 62%;
+	--danger-l: 58%;
+	--warning-s: 85%;
+	--warning-l: 58%;
+
+	/* Orange fails as text on light backgrounds; mirrors --danger-text and --success-text */
+	--warning-text: hsl(28, 90%, 34%);
+}
+
+@media screen {
+	html:root.dark {
+		/* Dark slate instead of saturated navy; text stays off-white rather than pure white */
+		--grey-50-hsl: 222, 14%, 12%;
+		--grey-50: hsl(var(--grey-50-hsl));
+		--grey-100-hsl: 222, 13%, 16.5%;
+		--grey-100: hsl(var(--grey-100-hsl));
+		--grey-200: hsl(222, 11%, 22%);
+		--grey-300: hsl(222, 10%, 30%);
+		--grey-400: hsl(222, 9%, 44%);
+		--grey-500-hsl: 222, 12%, 68%;
+		--grey-500: hsl(var(--grey-500-hsl));
+		--grey-600: hsl(222, 14%, 77%);
+		--grey-700: hsl(222, 16%, 84%);
+		--grey-800: hsl(222, 18%, 89%);
+		--grey-900-hsl: 222, 20%, 94%;
+		--grey-900: hsl(var(--grey-900-hsl));
+		--text-muted: var(--grey-500);
+		--primary-s: 62%;
+		--primary-l: 68%;
+
+		/* White text on the active view tab needs a darker accent than links do */
+		--switch-view-active-background: hsl(var(--primary-h), 48%, 46%);
+
+		/* Status colours as text on dark need a lighter red than the light theme */
+		--danger-l: 66%;
+		--warning-text: var(--warning);
+	}
+
+	/* The accent is light in dark mode, so filled buttons take dark text instead of white (white is 2.8:1 on it) */
+	html:root.dark .button:not(.is-danger) {
+		--button-text-color: var(--grey-50);
+	}
+}
+
+/* The Medium priority label uses --warning as text colour */
+html .priority-label.not-so-high {
+	color: var(--warning-text);
+}
+
+/* Kanban columns about 10% narrower than upstream's 300px. Mirrors the calc()s in ProjectKanban.vue. */
+html .kanban {
+	--bucket-width: 270px;
+	--bucket-header-height: 60px;
+	--bucket-right-margin: 1rem;
+
+	.bucket {
+		inline-size: var(--bucket-width);
+	}
+
+	.bucket.new-bucket {
+		min-inline-size: calc(var(--bucket-width) + 1rem);
+	}
+
+	.bucket.is-collapsed {
+		margin-inline-end: calc((var(--bucket-width) - var(--bucket-header-height) - var(--bucket-right-margin)) * -1);
+	}
+}
