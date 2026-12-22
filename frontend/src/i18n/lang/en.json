@@ -1253,6 +1253,7 @@
       "updateSuccess": "The task was saved successfully.",
       "deleteSuccess": "The task has been moved to the trash.",
       "duplicateSuccess": "The task was duplicated successfully.",
+      "copyLinkSuccess": "The task link was copied to the clipboard.",
       "noBucket": "No bucket",
       "bucketSelectLabel": "Kanban bucket: {bucket}",
       "bucketChangedSuccess": "The task bucket has been changed successfully.",
@@ -1276,6 +1277,7 @@
         "relatedTasks": "Add relation",
         "moveProject": "Move",
         "duplicate": "Duplicate",
+        "copyLink": "Copy link",
         "delete": "Delete",
         "favorite": "Add to favorites",
         "unfavorite": "Remove from favorites"

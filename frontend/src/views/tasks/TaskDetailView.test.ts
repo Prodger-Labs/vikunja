@@ -16,6 +16,8 @@ const sdk = vi.hoisted(() => ({
 vi.mock('@/client/generated', () => sdk)
 const message = vi.hoisted(() => ({error: vi.fn(), success: vi.fn()}))
 vi.mock('@/message', () => message)
+const copy = vi.hoisted(() => vi.fn(async (_text: string) => true))
+vi.mock('@/composables/useCopyToClipboard', () => ({useCopyToClipboard: () => copy}))
 const projects = vi.hoisted(() => ({} as Record<number, unknown>))
 vi.mock('@/composables/useProjects', () => ({useProjects: () => ({projects})}))
 vi.mock('@/composables/useLabels', () => ({useLabels: () => ({filterLabelsByQuery: () => [], isPending: {value: false}, getLabelById: vi.fn()})}))
@@ -406,5 +408,41 @@ describe('TaskDetailView property sidebar', () => {
 		const wrapper = await mountDetail(1, {stubs: renderButtons})
 
 		expect(wrapper.find('.property-repeat .property-value-button').text()).toBe(summary)
+	})
+})
+
+describe('TaskDetailView copy link', () => {
+	const renderMenu = {
+		Dropdown: {template: '<div><slot :close="() => undefined" /></div>'},
+		DropdownItem: {template: '<button class="menu-item"><slot /></button>'},
+	}
+
+	async function clickCopyLink() {
+		sdk.tasksRead.mockImplementation(async ({path}: {path: {task: number}}) => ({data: serverTask(path.task)}))
+		const wrapper = await mountDetail(7, {stubs: renderMenu})
+		const item = wrapper.findAll('.menu-item').find(b => b.text() === 'task.detail.actions.copyLink')
+		expect(item).toBeDefined()
+		await item!.trigger('click')
+		await flushPromises()
+	}
+
+	beforeEach(() => {
+		copy.mockClear()
+		message.success.mockClear()
+	})
+
+	it('copies the task URL on the origin the app runs on and confirms it', async () => {
+		await clickCopyLink()
+
+		expect(copy).toHaveBeenCalledExactlyOnceWith(`${window.location.origin}/tasks/7`)
+		expect(message.success).toHaveBeenCalledWith({message: 'task.detail.copyLinkSuccess'})
+	})
+
+	it('does not confirm a copy that failed', async () => {
+		copy.mockResolvedValueOnce(false)
+		await clickCopyLink()
+
+		expect(copy).toHaveBeenCalledOnce()
+		expect(message.success).not.toHaveBeenCalled()
 	})
 })

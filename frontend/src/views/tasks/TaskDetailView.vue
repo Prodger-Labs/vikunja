@@ -276,6 +276,12 @@
 									>
 										{{ $t('task.detail.actions.duplicate') }}
 									</DropdownItem>
+									<DropdownItem
+										icon="link"
+										@click="copyTaskLink"
+									>
+										{{ $t('task.detail.actions.copyLink') }}
+									</DropdownItem>
 									<hr class="dropdown-divider">
 									<DropdownItem
 										icon="trash-alt"
@@ -597,6 +603,7 @@ import {notifyTaskCompletion} from '@/components/tasks/notifyTaskCompletion'
 import {useTaskCompletion} from '@/composables/useTaskCompletion'
 import {useTaskDetailShortcuts} from '@/composables/useTaskDetailShortcuts'
 import {useDelayedLoading} from '@/composables/useDelayedLoading'
+import {useCopyToClipboard} from '@/composables/useCopyToClipboard'
 
 import {error, success} from '@/message'
 import {useSetTaskSubscriptionMutation} from '@/client/queries/subscriptions'
@@ -1168,6 +1175,15 @@ async function duplicateCurrentTask() {
 			name: 'task.detail',
 			params: {id: duplicatedTask.id},
 		})
+	}
+}
+
+const copy = useCopyToClipboard()
+
+async function copyTaskLink() {
+	const {href} = router.resolve({name: 'task.detail', params: {id: task.value.id!}})
+	if (await copy(new URL(href, window.location.origin).href)) {
+		success({message: t('task.detail.copyLinkSuccess')})
 	}
 }
 
