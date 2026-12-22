@@ -1,0 +1,180 @@
+From 22579b0760af47dcbac0ec3651ec7714b01f079b Mon Sep 17 00:00:00 2001
+From: samprodger <47895523+samprodger@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 20:41:02 +0000
+Subject: [PATCH 2/2] feat(frontend): add Copy link to the task menu
+
+The task page's ... menu copies the task URL on the origin the app runs on and shows a success toast. useCopyToClipboard now says whether the copy worked, so a failed copy shows only the error toast.
+
+Task: https://vikunja.tail0eb789.ts.net/tasks/749
+---
+ .../src/composables/useCopyToClipboard.ts     | 13 +++++--
+ frontend/src/i18n/lang/en.json                |  2 +
+ .../src/views/tasks/TaskDetailView.test.ts    | 38 +++++++++++++++++++
+ frontend/src/views/tasks/TaskDetailView.vue   | 16 ++++++++
+ 4 files changed, 65 insertions(+), 4 deletions(-)
+
+diff --git a/frontend/src/composables/useCopyToClipboard.ts b/frontend/src/composables/useCopyToClipboard.ts
+index 32e5631a0..e009315ab 100644
+--- a/frontend/src/composables/useCopyToClipboard.ts
++++ b/frontend/src/composables/useCopyToClipboard.ts
+@@ -4,7 +4,7 @@ import {useI18n} from 'vue-i18n'
+ export function useCopyToClipboard() {
+ 	const {t} = useI18n({useScope: 'global'})
+ 	
+-	function fallbackCopyTextToClipboard(text: string) {
++	function fallbackCopyTextToClipboard(text: string): boolean {
+ 		const textArea = document.createElement('textarea')
+ 		textArea.value = text
+ 		
+@@ -19,6 +19,7 @@ export function useCopyToClipboard() {
+ 		textArea.focus()
+ 		textArea.select()
+ 	
++		let copied = true
+ 		try {
+ 			// NOTE: the execCommand is deprecated but as of 2022_09
+ 			// widely supported and works without https
+@@ -28,22 +29,26 @@ export function useCopyToClipboard() {
+ 			}
+ 			// eslint-disable-next-line @typescript-eslint/no-unused-vars
+ 		} catch (e) {
++			copied = false
+ 			error(t('misc.copyError'))
+ 		}
+ 	
+ 		textArea.remove()
++		return copied
+ 	}
+ 	
+-	return async (text: string) => {
++	// Resolves true when the text is on the clipboard, false after the error toast.
++	return async (text: string): Promise<boolean> => {
+ 		if (!navigator.clipboard) {
+-			fallbackCopyTextToClipboard(text)
+-			return
++			return fallbackCopyTextToClipboard(text)
+ 		}
+ 		try {
+ 			await navigator.clipboard.writeText(text)
++			return true
+ 			// eslint-disable-next-line @typescript-eslint/no-unused-vars
+ 		} catch(e) {
+ 			error(t('misc.copyError'))
++			return false
+ 		}
+ 	}
+ }
+diff --git a/frontend/src/i18n/lang/en.json b/frontend/src/i18n/lang/en.json
+index ca7b42f90..8cc5c55a5 100644
+--- a/frontend/src/i18n/lang/en.json
++++ b/frontend/src/i18n/lang/en.json
+@@ -1253,6 +1253,7 @@
+       "updateSuccess": "The task was saved successfully.",
+       "deleteSuccess": "The task has been moved to the trash.",
+       "duplicateSuccess": "The task was duplicated successfully.",
++      "copyLinkSuccess": "The task link was copied to the clipboard.",
+       "noBucket": "No bucket",
+       "bucketSelectLabel": "Kanban bucket: {bucket}",
+       "bucketChangedSuccess": "The task bucket has been changed successfully.",
+@@ -1276,6 +1277,7 @@
+         "relatedTasks": "Add relation",
+         "moveProject": "Move",
+         "duplicate": "Duplicate",
++        "copyLink": "Copy link",
+         "delete": "Delete",
+         "favorite": "Add to favorites",
+         "unfavorite": "Remove from favorites"
+diff --git a/frontend/src/views/tasks/TaskDetailView.test.ts b/frontend/src/views/tasks/TaskDetailView.test.ts
+index 4a575957d..f3729ad10 100644
+--- a/frontend/src/views/tasks/TaskDetailView.test.ts
++++ b/frontend/src/views/tasks/TaskDetailView.test.ts
+@@ -16,6 +16,8 @@ const sdk = vi.hoisted(() => ({
+ vi.mock('@/client/generated', () => sdk)
+ const message = vi.hoisted(() => ({error: vi.fn(), success: vi.fn()}))
+ vi.mock('@/message', () => message)
++const copy = vi.hoisted(() => vi.fn(async (_text: string) => true))
++vi.mock('@/composables/useCopyToClipboard', () => ({useCopyToClipboard: () => copy}))
+ const projects = vi.hoisted(() => ({} as Record<number, unknown>))
+ vi.mock('@/composables/useProjects', () => ({useProjects: () => ({projects})}))
+ vi.mock('@/composables/useLabels', () => ({useLabels: () => ({filterLabelsByQuery: () => [], isPending: {value: false}, getLabelById: vi.fn()})}))
+@@ -408,3 +410,39 @@ describe('TaskDetailView property sidebar', () => {
+ 		expect(wrapper.find('.property-repeat .property-value-button').text()).toBe(summary)
+ 	})
+ })
++
++describe('TaskDetailView copy link', () => {
++	const renderMenu = {
++		Dropdown: {template: '<div><slot :close="() => undefined" /></div>'},
++		DropdownItem: {template: '<button class="menu-item"><slot /></button>'},
++	}
++
++	async function clickCopyLink() {
++		sdk.tasksRead.mockImplementation(async ({path}: {path: {task: number}}) => ({data: serverTask(path.task)}))
++		const wrapper = await mountDetail(7, {stubs: renderMenu})
++		const item = wrapper.findAll('.menu-item').find(b => b.text() === 'task.detail.actions.copyLink')
++		expect(item).toBeDefined()
++		await item!.trigger('click')
++		await flushPromises()
++	}
++
++	beforeEach(() => {
++		copy.mockClear()
++		message.success.mockClear()
++	})
++
++	it('copies the task URL on the origin the app runs on and confirms it', async () => {
++		await clickCopyLink()
++
++		expect(copy).toHaveBeenCalledExactlyOnceWith(`${window.location.origin}/tasks/7`)
++		expect(message.success).toHaveBeenCalledWith({message: 'task.detail.copyLinkSuccess'})
++	})
++
++	it('does not confirm a copy that failed', async () => {
++		copy.mockResolvedValueOnce(false)
++		await clickCopyLink()
++
++		expect(copy).toHaveBeenCalledOnce()
++		expect(message.success).not.toHaveBeenCalled()
++	})
++})
+diff --git a/frontend/src/views/tasks/TaskDetailView.vue b/frontend/src/views/tasks/TaskDetailView.vue
+index 8971df65d..edfc0b329 100644
+--- a/frontend/src/views/tasks/TaskDetailView.vue
++++ b/frontend/src/views/tasks/TaskDetailView.vue
+@@ -276,6 +276,12 @@
+ 									>
+ 										{{ $t('task.detail.actions.duplicate') }}
+ 									</DropdownItem>
++									<DropdownItem
++										icon="link"
++										@click="copyTaskLink"
++									>
++										{{ $t('task.detail.actions.copyLink') }}
++									</DropdownItem>
+ 									<hr class="dropdown-divider">
+ 									<DropdownItem
+ 										icon="trash-alt"
+@@ -597,6 +603,7 @@ import {notifyTaskCompletion} from '@/components/tasks/notifyTaskCompletion'
+ import {useTaskCompletion} from '@/composables/useTaskCompletion'
+ import {useTaskDetailShortcuts} from '@/composables/useTaskDetailShortcuts'
+ import {useDelayedLoading} from '@/composables/useDelayedLoading'
++import {useCopyToClipboard} from '@/composables/useCopyToClipboard'
+ 
+ import {error, success} from '@/message'
+ import {useSetTaskSubscriptionMutation} from '@/client/queries/subscriptions'
+@@ -1172,6 +1179,15 @@ async function duplicateCurrentTask() {
+ 	}
+ }
+ 
++const copy = useCopyToClipboard()
++
++async function copyTaskLink() {
++	const {href} = router.resolve({name: 'task.detail', params: {id: task.value.id!}})
++	if (await copy(new URL(href, window.location.origin).href)) {
++		success({message: t('task.detail.copyLinkSuccess')})
++	}
++}
++
+ async function setPriority(priority: number) {
+ 	const newTask: ITask = {
+ 		...task.value,

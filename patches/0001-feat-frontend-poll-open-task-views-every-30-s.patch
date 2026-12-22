@@ -1,0 +1,269 @@
+From dba88304b0393eb52294a46e0c7bc02c56d597d5 Mon Sep 17 00:00:00 2001
+From: samprodger <47895523+samprodger@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 06:50:51 +0000
+Subject: [PATCH 1/2] feat(frontend): poll open task views every 30 s
+
+Upstream only refetches on navigation (go-vikunja/vikunja#1460). Add a
+visibility-aware interval and focus refetch to the list, table, kanban,
+saved-filter, upcoming and task detail queries. Skips while a mutation
+runs, mid-drag, and (task detail) while a field has focus.
+---
+ frontend/src/composables/useKanban.ts         |  8 +-
+ .../src/composables/useLiveRefresh.test.ts    | 77 +++++++++++++++++++
+ frontend/src/composables/useLiveRefresh.ts    | 43 +++++++++++
+ frontend/src/composables/useTask.ts           |  5 +-
+ frontend/src/composables/useTaskList.ts       |  1 +
+ frontend/src/composables/useTasks.ts          |  6 +-
+ frontend/src/views/tasks/ShowTasks.vue        |  2 +-
+ frontend/src/views/tasks/TaskDetailView.vue   |  1 +
+ 8 files changed, 139 insertions(+), 4 deletions(-)
+ create mode 100644 frontend/src/composables/useLiveRefresh.test.ts
+ create mode 100644 frontend/src/composables/useLiveRefresh.ts
+
+diff --git a/frontend/src/composables/useKanban.ts b/frontend/src/composables/useKanban.ts
+index 02aaeae0a..88d55f14c 100644
+--- a/frontend/src/composables/useKanban.ts
++++ b/frontend/src/composables/useKanban.ts
+@@ -1,7 +1,8 @@
+ import {computed, ref, toValue, watch, type MaybeRefOrGetter} from 'vue'
+ import {useQuery} from '@tanstack/vue-query'
+ import {klona} from 'klona/lite'
+-import {kanbanQuery, type BucketResponse} from '@/client/queries/kanban'
++import {kanbanQuery, TASKS_PER_BUCKET, type BucketResponse} from '@/client/queries/kanban'
++import {useLiveRefresh} from '@/composables/useLiveRefresh'
+ import type {TaskFilterParams} from '@/client/queries/tasks'
+ 
+ export function useKanban(
+@@ -12,6 +13,11 @@ export function useKanban(
+ 	const query = useQuery(computed(() => kanbanQuery(toValue(project), toValue(view), toValue(params))))
+ 	const dragBuckets = ref<BucketResponse[] | null>(null)
+ 	const buckets = computed(() => dragBuckets.value ?? query.data.value?.buckets ?? [])
++	// Fork patch: not mid-drag, and not once a bucket is paged past its first load (a refetch would reset it).
++	useLiveRefresh(query, {
++		busy: () => dragBuckets.value !== null
++			|| (query.data.value?.buckets ?? []).some(b => b.tasks.length > TASKS_PER_BUCKET),
++	})
+ 	function startDrag() { dragBuckets.value = klona(query.data.value?.buckets ?? []) }
+ 	function endDrag() { dragBuckets.value = null }
+ 	watch([() => toValue(project), () => toValue(view), () => toValue(params)], endDrag)
+diff --git a/frontend/src/composables/useLiveRefresh.test.ts b/frontend/src/composables/useLiveRefresh.test.ts
+new file mode 100644
+index 000000000..20500520c
+--- /dev/null
++++ b/frontend/src/composables/useLiveRefresh.test.ts
+@@ -0,0 +1,77 @@
++import {describe, it, expect, beforeEach, afterEach, vi} from 'vitest'
++import {defineComponent, h, ref} from 'vue'
++import {mount, enableAutoUnmount} from '@vue/test-utils'
++import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
++
++import {useLiveRefresh, LIVE_REFRESH_MS} from './useLiveRefresh'
++
++enableAutoUnmount(afterEach)
++
++function setup(options: Parameters<typeof useLiveRefresh>[1] = {}) {
++	const refetch = vi.fn()
++	const query = {
++		refetch,
++		isSuccess: ref(true),
++		isFetching: ref(false),
++		dataUpdatedAt: ref(Date.now()),
++	}
++	mount(defineComponent({
++		setup() {
++			useLiveRefresh(query, options)
++			return () => h('div', [h('input', {id: 'field'})])
++		},
++	}), {
++		global: {plugins: [[VueQueryPlugin, {queryClient: new QueryClient()}]]},
++		attachTo: document.body,
++	})
++	return {refetch, query}
++}
++
++beforeEach(() => vi.useFakeTimers())
++afterEach(() => {
++	vi.useRealTimers()
++	document.body.innerHTML = ''
++})
++
++describe('useLiveRefresh', () => {
++	it('refetches on the interval', () => {
++		const {refetch} = setup()
++		vi.advanceTimersByTime(LIVE_REFRESH_MS)
++		expect(refetch).toHaveBeenCalledTimes(1)
++	})
++
++	it('does not refetch while a field has focus when asked to pause', () => {
++		const {refetch} = setup({pauseWhileEditing: true})
++		document.getElementById('field')?.focus()
++		vi.advanceTimersByTime(LIVE_REFRESH_MS * 2)
++		expect(refetch).not.toHaveBeenCalled()
++		document.getElementById('field')?.blur()
++		vi.advanceTimersByTime(LIVE_REFRESH_MS)
++		expect(refetch).toHaveBeenCalledTimes(1)
++	})
++
++	it('refetches with a field focused when not asked to pause', () => {
++		const {refetch} = setup()
++		document.getElementById('field')?.focus()
++		vi.advanceTimersByTime(LIVE_REFRESH_MS)
++		expect(refetch).toHaveBeenCalledTimes(1)
++	})
++
++	it('skips while busy or already fetching', () => {
++		const busy = ref(true)
++		const {refetch, query} = setup({busy: () => busy.value})
++		vi.advanceTimersByTime(LIVE_REFRESH_MS)
++		expect(refetch).not.toHaveBeenCalled()
++		busy.value = false
++		query.isFetching.value = true
++		vi.advanceTimersByTime(LIVE_REFRESH_MS)
++		expect(refetch).not.toHaveBeenCalled()
++	})
++
++	it('skips while the tab is hidden', () => {
++		const {refetch} = setup()
++		vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
++		vi.advanceTimersByTime(LIVE_REFRESH_MS)
++		expect(refetch).not.toHaveBeenCalled()
++	})
++})
+diff --git a/frontend/src/composables/useLiveRefresh.ts b/frontend/src/composables/useLiveRefresh.ts
+new file mode 100644
+index 000000000..f35dd7dfa
+--- /dev/null
++++ b/frontend/src/composables/useLiveRefresh.ts
+@@ -0,0 +1,43 @@
++import {useEventListener, useIntervalFn} from '@vueuse/core'
++import {useIsMutating} from '@tanstack/vue-query'
++import type {Ref} from 'vue'
++
++// Fork patch (Prodger-Labs/vikunja, branch live-refresh): upstream only refetches on navigation.
++// Tasks changed elsewhere (the API, another device) show up on an open page within LIVE_REFRESH_MS.
++export const LIVE_REFRESH_MS = 30_000
++
++const EDITABLE = 'input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable=""], [contenteditable="true"]'
++
++function isEditing(): boolean {
++	const el = document.activeElement
++	return el instanceof HTMLElement && el.matches(EDITABLE)
++}
++
++type LiveQuery = {
++	refetch: () => unknown,
++	isSuccess: Ref<boolean>,
++	isFetching: Ref<boolean>,
++	dataUpdatedAt: Ref<number>,
++}
++
++// Refetches while the tab is visible, on a timer and when it regains focus. Skips a beat while a
++// mutation is running, while `busy` says so, and (pauseWhileEditing) while a field has focus, so
++// a title or description being typed is never replaced by the server's copy.
++export function useLiveRefresh(query: LiveQuery, {pauseWhileEditing = false, busy = () => false}: {
++	pauseWhileEditing?: boolean,
++	busy?: () => boolean,
++} = {}) {
++	const mutating = useIsMutating()
++
++	function refreshIfIdle() {
++		if (document.visibilityState !== 'visible') return
++		if (!query.isSuccess.value || query.isFetching.value || mutating.value > 0 || busy()) return
++		if (pauseWhileEditing && isEditing()) return
++		if (Date.now() - query.dataUpdatedAt.value < LIVE_REFRESH_MS / 2) return
++		query.refetch()
++	}
++
++	useIntervalFn(refreshIfIdle, LIVE_REFRESH_MS)
++	useEventListener(document, 'visibilitychange', refreshIfIdle)
++	useEventListener(window, 'focus', refreshIfIdle)
++}
+diff --git a/frontend/src/composables/useTask.ts b/frontend/src/composables/useTask.ts
+index e4eb83512..076f19084 100644
+--- a/frontend/src/composables/useTask.ts
++++ b/frontend/src/composables/useTask.ts
+@@ -1,13 +1,16 @@
+ import {computed, toValue, type MaybeRefOrGetter} from 'vue'
+ import {useQuery} from '@tanstack/vue-query'
+ import {taskQuery, type TaskExpansion} from '@/client/queries/tasks'
++import {useLiveRefresh} from '@/composables/useLiveRefresh'
+ 
+-export function useTask(id: MaybeRefOrGetter<number>, expand: MaybeRefOrGetter<TaskExpansion> = []) {
++export function useTask(id: MaybeRefOrGetter<number>, expand: MaybeRefOrGetter<TaskExpansion> = [], {live = false}: {live?: boolean} = {}) {
+ 	const query = useQuery(computed(() => ({
+ 		...taskQuery(toValue(id), toValue(expand)),
+ 		// Both readers render the failure themselves: the detail view routes a missing task to
+ 		// not-found, a task link renders an inline pill.
+ 		meta: {handlesError: true},
+ 	})))
++	// Fork patch: pause while a field has focus, or the detail view's draft would be overwritten.
++	if (live) useLiveRefresh(query, {pauseWhileEditing: true})
+ 	return {...query, task: query.data}
+ }
+diff --git a/frontend/src/composables/useTaskList.ts b/frontend/src/composables/useTaskList.ts
+index 9d1bdd32c..40ad31f37 100644
+--- a/frontend/src/composables/useTaskList.ts
++++ b/frontend/src/composables/useTaskList.ts
+@@ -235,6 +235,7 @@ export function useTaskList(
+ 		}
+ 	})
+ 	const query = useTasks(scope, {
++		live: true,
+ 		page,
+ 		// Scope updates before the restore decision is made; hold the fetch until then.
+ 		enabled: () => !pendingQueryRestore.value && projectViewId.value === syncedViewId.value,
+diff --git a/frontend/src/composables/useTasks.ts b/frontend/src/composables/useTasks.ts
+index d7c96bd5c..cfc5a2081 100644
+--- a/frontend/src/composables/useTasks.ts
++++ b/frontend/src/composables/useTasks.ts
+@@ -3,20 +3,24 @@ import {useQuery} from '@tanstack/vue-query'
+ import {tasksQuery, type TaskScope} from '@/client/queries/tasks'
+ import type {BulkTaskSelector} from '@/client/generated'
+ import type {MatchingTasks} from '@/composables/useTaskSelection'
++import {useLiveRefresh} from '@/composables/useLiveRefresh'
+ 
+ export type UseTasksOptions = {
+ 	enabled?: MaybeRefOrGetter<boolean>
+ 	page?: MaybeRefOrGetter<number>
++	// Fork patch: keep an open list fresh (see useLiveRefresh). Off for search pickers.
++	live?: boolean
+ }
+ 
+ export function useTasks(
+ 	scope: MaybeRefOrGetter<TaskScope>,
+-	{enabled = true, page = 1}: UseTasksOptions = {},
++	{enabled = true, page = 1, live = false}: UseTasksOptions = {},
+ ) {
+ 	const query = useQuery(computed(() => ({
+ 		...tasksQuery(toValue(scope), toValue(page)),
+ 		enabled: toValue(enabled),
+ 	})))
++	if (live) useLiveRefresh(query)
+ 	const tasks = computed(() => query.data.value?.items ?? [])
+ 	const total = computed(() => query.data.value?.total ?? 0)
+ 	const totalPages = computed(() => query.data.value?.total_pages ?? 0)
+diff --git a/frontend/src/views/tasks/ShowTasks.vue b/frontend/src/views/tasks/ShowTasks.vue
+index 2a599e401..94ec43ca6 100644
+--- a/frontend/src/views/tasks/ShowTasks.vue
++++ b/frontend/src/views/tasks/ShowTasks.vue
+@@ -163,7 +163,7 @@ const {t} = useI18n({useScope: 'global'})
+ const taskScope = ref<TaskScope | null>(null)
+ const taskQuery = useTasks(
+ 	() => taskScope.value ?? {},
+-	{enabled: () => authStore.authenticated && taskScope.value !== null},
++	{enabled: () => authStore.authenticated && taskScope.value !== null, live: true},
+ )
+ const tasks = taskQuery.tasks
+ const showNothingToDo = ref<boolean>(false)
+diff --git a/frontend/src/views/tasks/TaskDetailView.vue b/frontend/src/views/tasks/TaskDetailView.vue
+index 2a401b165..8971df65d 100644
+--- a/frontend/src/views/tasks/TaskDetailView.vue
++++ b/frontend/src/views/tasks/TaskDetailView.vue
+@@ -646,6 +646,7 @@ const taskQuery = useTask(
+ 		'buckets',
+ 		...(timeTrackingEnabled.value ? ['time_entries_count' as const] : []),
+ 	],
++	{live: true},
+ )
+ const task = ref(createTaskDraft())
+ 

@@ -1,36 +1,41 @@
 name: live-refresh
-# Prodger-Labs/vikunja is a fork that carries one patch: the live-refresh branch (the frontend polls open task views, see
-# frontend/src/composables/useLiveRefresh.ts). This file lives on the default branch only: `schedule` runs from there, and a push
-# of a rebased branch that CREATES a workflow file is refused for GITHUB_TOKEN.
+# Prodger-Labs/vikunja is a fork that carries a few patches on top of upstream's newest release. They are plain files in patches/
+# on the default branch (git format-patch output, applied in name order). Adding a feature is an ordinary pull request that adds a
+# patch file; auto-merge does the rest. This file lives on the default branch only: `schedule` runs from there.
 #
-# Nightly or on demand: find the newest upstream release tag, rebase the patch onto it if the branch is behind (an issue is opened
-# if it conflicts), then build ghcr.io/prodger-labs/vikunja:<version>-live.<run number> unless that source already has an image.
+# Nightly, on a push to the default branch that touches patches/, or on demand: find the newest upstream release tag, apply the
+# patches on top of it with `git am`, and build ghcr.io/prodger-labs/vikunja:<version>-live.<run number> unless that exact source
+# (tag plus patches) already has an image. If a patch does not apply to the new tag an issue is opened (a pull request only fails
+# its check). Fix it by sending a pull request that replaces the patch file.
+# On a pull request that touches patches/ the same apply step runs and nothing is built, so a patch that does not apply goes red.
 # Why GitHub-hosted: the fork is public (a fork of a public repository cannot be made private) and the Docker runner pool never
 # admits a public repository. Hosted minutes are free for public repositories.
 on:
   schedule:
     - cron: "17 3 * * *"
+  push:
+    branches: [main]
+    paths: ["patches/**"]
+  pull_request:
+    branches: [main]
+    paths: ["patches/**", ".github/workflows/live-refresh.yml"]
   workflow_dispatch:
     inputs:
       tag:
         description: "Upstream tag to base on (default: the latest release)"
         required: false
         default: ""
-      branch:
-        description: "Branch carrying the patch"
-        required: false
-        default: live-refresh
       force:
         description: "Build even if this source already has an image"
         type: boolean
         required: false
         default: false
 permissions:
-  contents: write
+  contents: read
   packages: write
   issues: write
 concurrency:
-  group: live-refresh
+  group: live-refresh${{ github.event_name == 'pull_request' && format('-pr-{0}', github.event.number) || '' }}
   cancel-in-progress: false
 env:
   IMAGE: ghcr.io/prodger-labs/vikunja
@@ -41,64 +46,57 @@ jobs:
     timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
-      BRANCH: ${{ inputs.branch || 'live-refresh' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 1
-      - name: Rebase the patch onto the newest release
-        id: rebase
+      - name: Apply the patches to the newest release
+        id: apply
         env:
           TAG_IN: ${{ inputs.tag }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           tag=${TAG_IN:-$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)}
           [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $tag"; exit 1; }
+          # The patches live on the default branch, not in upstream's tree: set them aside before the checkout.
+          mkdir -p "$RUNNER_TEMP/patches"
+          cp patches/*.patch "$RUNNER_TEMP/patches/" 2>/dev/null || true
+          shopt -s nullglob
+          files=("$RUNNER_TEMP"/patches/*.patch)
           git fetch -q --no-tags "https://github.com/$UPSTREAM.git" "refs/tags/$tag:refs/tags/$tag"
-          git fetch -q --no-tags --unshallow origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" || git fetch -q --no-tags origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
-          if git merge-base --is-ancestor "$tag" "origin/$BRANCH"; then
-            echo "$BRANCH already sits on $tag"
-            head=$(git rev-parse "origin/$BRANCH")
-          else
-            # Make the tag ref server side (upstream's commits already exist in the fork network), so the push below carries only
-            # our patch commit and not upstream's workflow changes, which GITHUB_TOKEN may not push.
-            sha=$(git rev-parse "$tag^{commit}")
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha" >/dev/null 2>&1 || true
-            base=$(git merge-base "origin/$BRANCH" "$tag")
-            n=$(git rev-list --count "$base..origin/$BRANCH")
-            if [ "$n" -lt 1 ] || [ "$n" -gt 3 ]; then
-              echo "::error::expected 1 to 3 patch commits above the upstream base, found $n"
-              exit 1
+          git checkout -q -B build "$tag"
+          if [ "${#files[@]}" -gt 0 ] && ! git am --3way "${files[@]}"; then
+            git am --abort || true
+            if [ "$EVENT" != pull_request ]; then
+              gh issue create --title "live-refresh: a patch does not apply to $tag" \
+                --body "git am of patches/ onto upstream $tag failed. Replace the patch file that no longer applies by pull request: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             fi
-            git checkout -q -B rebased "$tag"
-            if ! git cherry-pick "$base..origin/$BRANCH"; then
-              git cherry-pick --abort || true
-              gh issue create --title "live-refresh does not rebase onto $tag" \
-                --body "The cherry-pick of $BRANCH onto upstream $tag conflicts. Rebase it by hand and push it, then run the workflow: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-              exit 1
-            fi
-            git push --force-with-lease="$BRANCH:$(git rev-parse "origin/$BRANCH")" origin "rebased:refs/heads/$BRANCH"
-            head=$(git rev-parse HEAD)
+            echo "::error::a patch does not apply to $tag"
+            exit 1
           fi
+          # The source key is the release plus the exact patch bytes, so the same inputs never build twice (git am stamps new commit ids).
+          key="$(git rev-parse "$tag^{commit}" | cut -c1-12)-$( (cat "${files[@]}" 2>/dev/null || true) | sha256sum | cut -c1-12)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "head=$head" >> "$GITHUB_OUTPUT"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "Patched $tag with ${#files[@]} patch file(s), source $key" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Build and push the image
+        if: github.event_name != 'pull_request'
         env:
-          TAG: ${{ steps.rebase.outputs.tag }}
-          HEAD: ${{ steps.rebase.outputs.head }}
+          TAG: ${{ steps.apply.outputs.tag }}
+          KEY: ${{ steps.apply.outputs.key }}
           FORCE: ${{ inputs.force }}
         run: |
           set -euo pipefail
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          src="src-${HEAD:0:12}"
+          src="src-$KEY"
           if [ "$FORCE" != "true" ] && docker buildx imagetools inspect "$IMAGE:$src" >/dev/null 2>&1; then
             echo "$IMAGE:$src exists, nothing to build" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           ver="${TAG#v}-live.$GITHUB_RUN_NUMBER"
-          git checkout -q "$HEAD"
           docker buildx build --platform linux/amd64 \
             --build-arg "RELEASE_VERSION=v$ver" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \

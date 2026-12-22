@@ -18,6 +18,19 @@ If you or your company needs admin panel, audit logs or time tracking, check out
 > For the development of Vikunja, we're using LLM-Assisted coding tools in various parts of the codebase.
 > Most contributions made @tink-bot are built that way.
 
+## Prodger-Labs fork
+
+This fork builds one image, `ghcr.io/prodger-labs/vikunja`: the newest upstream release plus the patch files in `patches/`. Nothing else differs from upstream, and `main` is not the code that runs.
+
+To add a feature:
+
+1. Branch from the upstream release tag the image is built on (the newest one), make the change and its test, and commit it.
+2. Write it out as a patch with the next number: `git format-patch -1 --start-number <n> -o patches/`. Patches apply in name order.
+3. Open a ready pull request against `main` that only adds the patch file. The `live-refresh` check applies every patch to the newest release and goes red if one does not apply. Auto-merge merges it on green.
+4. The merge to `main` builds and pushes the image. The homelab-infra pin follows through Renovate.
+
+Each night the workflow applies the patches to the newest release. If one no longer applies it opens an issue; replace that patch file by pull request. How it is deployed: `docs/runbooks/vikunja.md` in homelab-infra.
+
 ## Table of contents
 
 - [Security Reports](#security-reports)
