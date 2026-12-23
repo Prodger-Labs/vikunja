@@ -217,7 +217,7 @@ async function cancel(element: HTMLInputElement) {
 }
 
 .title.task-id {
-	color: var(--grey-400);
+	color: var(--text-muted);
 	white-space: nowrap;
 }
 
