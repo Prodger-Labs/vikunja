@@ -484,18 +484,60 @@ func finishLoadedUser(u *User) error {
 	return nil
 }
 
-func getUserByUsernameOrEmail(s *xorm.Session, usernameOrEmail string) (u *User, err error) {
-	u = &User{}
-	exists, err := s.
-		Where("username = ? OR email = ?", usernameOrEmail, usernameOrEmail).
-		Get(u)
+// usernameAnyCase matches a username ignoring case. LOWER() on both sides is the one form
+// MySQL, PostgreSQL and SQLite all accept.
+func usernameAnyCase(username string) builder.Cond {
+	return builder.Expr("LOWER(username) = LOWER(?)", username)
+}
+
+// getOtherUserByUsernameAnyCase finds a user other than exceptID whose username differs from
+// username at most by case. It backs the uniqueness checks, which the unique index does not
+// cover on SQLite and PostgreSQL.
+func getOtherUserByUsernameAnyCase(s *xorm.Session, username string, exceptID int64) (*User, error) {
+	u := &User{}
+	exists, err := s.Where(usernameAnyCase(username)).And("id <> ?", exceptID).Get(u)
 	if err != nil {
 		return nil, err
 	}
 	if !exists {
+		return &User{}, ErrUserDoesNotExist{}
+	}
+	u.Email = ""
+	return u, finishLoadedUser(u)
+}
+
+// getUserByUsernameOrEmail resolves a login name. The username matches ignoring case, the email
+// as stored. A name matching several accounts is ambiguous and resolves to none, reported as
+// ErrUserDoesNotExist so CheckUserCredentials treats it exactly like an unknown name. The one
+// exception is a legacy pair like "Sam" and "sam": typing one exactly still reaches that
+// account, as it did before sign in ignored case.
+func getUserByUsernameOrEmail(s *xorm.Session, usernameOrEmail string) (u *User, err error) {
+	var matches []*User
+	err = s.
+		Where(builder.Or(usernameAnyCase(usernameOrEmail), builder.Eq{"email": usernameOrEmail})).
+		Find(&matches)
+	if err != nil {
+		return nil, err
+	}
+
+	var candidates, exact []*User
+	for _, m := range matches {
+		if m.IsBot() { // no password hash, and CheckUserPassword would fail on it rather than refuse
+			continue
+		}
+		candidates = append(candidates, m)
+		if m.Username == usernameOrEmail || m.Email == usernameOrEmail {
+			exact = append(exact, m)
+		}
+	}
+	if len(candidates) > 1 {
+		candidates = exact
+	}
+	if len(candidates) != 1 {
 		return nil, ErrUserDoesNotExist{}
 	}
 
+	u = candidates[0]
 	u.Email = ""
 	return
 }
@@ -783,11 +825,11 @@ func UpdateUser(s *xorm.Session, user *User, forceOverride bool) (updatedUser *U
 		user.Username = theUser.Username // Dont change the username if we dont have one
 	} else {
 		// Check if the new username already exists
-		uu, err := getUser(s, &User{Username: user.Username}, false)
+		uu, err := getOtherUserByUsernameAnyCase(s, user.Username, user.ID)
 		if err != nil && !IsErrUserDoesNotExist(err) {
 			return nil, err
 		}
-		if uu.ID != 0 && uu.ID != user.ID {
+		if uu.ID != 0 {
 			return nil, &ErrUsernameExists{Username: user.Username, UserID: uu.ID}
 		}
 	}

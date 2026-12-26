@@ -152,7 +152,7 @@ func CreateBotUser(s *xorm.Session, bot *User, owner *User) (*User, error) {
 		return nil, &ErrBotUsernameMustHavePrefix{Username: bot.Username}
 	}
 
-	if _, err := GetUserByUsername(s, bot.Username); err == nil {
+	if _, err := getOtherUserByUsernameAnyCase(s, bot.Username, 0); err == nil {
 		return nil, ErrUsernameExists{Username: bot.Username}
 	} else if !IsErrUserDoesNotExist(err) {
 		return nil, err
@@ -247,7 +247,7 @@ func checkIfUserIsValid(user *User) error {
 
 func checkIfUserExists(s *xorm.Session, user *User) (err error) {
 	exists := true
-	_, err = GetUserByUsername(s, user.Username)
+	_, err = getOtherUserByUsernameAnyCase(s, user.Username, 0)
 	if err != nil {
 		if IsErrUserDoesNotExist(err) {
 			exists = false
