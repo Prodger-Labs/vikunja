@@ -8,6 +8,7 @@
 			class="task loader-container single-task"
 			tabindex="-1"
 			:data-is-overdue="isOverdue || undefined"
+			:data-priority="task.priority || undefined"
 			:data-selected="isSelected ? 'true' : undefined"
 			v-bind="selectionListeners"
 			@click="openTaskDetail"

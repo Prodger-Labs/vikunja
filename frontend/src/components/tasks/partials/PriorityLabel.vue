@@ -7,6 +7,7 @@
 			'high-priority': priority >= priorities.HIGH
 		}"
 		class="priority-label"
+		:data-priority="priority"
 	>
 		<span class="icon">
 			<Icon

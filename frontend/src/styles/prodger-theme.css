@@ -1,0 +1,223 @@
+/*
+ * Prodger-Labs fork: one palette, radius, spacing and shadow scale for task cards. Loaded after calm.css in main.ts.
+ * To revert, delete this file, its import and the two data-priority attributes (PriorityLabel.vue, SingleTaskInProject.vue).
+ *
+ * Brand colours: ink #1b2447, accent #4f46e5 (light) and #a5b4fc (dark), surface #f3f4f6 and #252830, text #1e293b and #f1f5f9.
+ * Every value below is the single source. prodger-theme.test.ts reads this file and checks WCAG AA, so edit values here only.
+ * The Vikunja variables are then set from the tokens, so one change moves every card, box and popover.
+ */
+
+html:root {
+	/* Palette */
+	--prodger-surface: #f3f4f6;
+	--prodger-card: #ffffff;
+	--prodger-chip: #eceef2;
+	/* Upstream hard-codes this chip colour on cards with a custom background, so priority text must clear it too */
+	--prodger-chip-strong: #e5e7eb;
+	--prodger-border: #e2e5ea;
+	--prodger-text: #1e293b;
+	--prodger-text-muted: #526071;
+	--prodger-accent: #4f46e5;
+	--prodger-on-accent: #ffffff;
+	/* Ring of an unchecked, unprioritised task. Needs 3:1 against the card (non-text UI) */
+	--prodger-ring: #7b8597;
+
+	/* Priorities 1 to 5 (low, medium, high, urgent, do now). Text 4.5:1 on card and chips, ring 3:1 on card */
+	--prodger-priority-1: #0c6a82;
+	--prodger-priority-2: #92570a;
+	--prodger-priority-3: #b53a0b;
+	--prodger-priority-4: #b91c1c;
+	--prodger-priority-5: #86198f;
+	/* The dark-mode values, also used on cards with a dark custom background */
+	--prodger-priority-1-on-dark: #67e8f9;
+	--prodger-priority-2-on-dark: #fcd34d;
+	--prodger-priority-3-on-dark: #fdba74;
+	--prodger-priority-4-on-dark: #fca5a5;
+	--prodger-priority-5-on-dark: #f0abfc;
+
+	/* Radius: small for chips, inputs and buttons, medium for cards, large for columns and modals */
+	--prodger-radius-sm: 6px;
+	--prodger-radius-md: 10px;
+	--prodger-radius-lg: 14px;
+
+	/* Spacing, 4px base */
+	--prodger-space-1: 4px;
+	--prodger-space-2: 8px;
+	--prodger-space-3: 12px;
+	--prodger-space-4: 16px;
+	--prodger-space-5: 24px;
+
+	/* Shadow: flat, raised (cards), popover (menus, modals). Blur and offset only grow */
+	--prodger-shadow-flat: none;
+	--prodger-shadow-raised: 0 1px 2px rgba(30, 41, 59, 0.06), 0 1px 3px rgba(30, 41, 59, 0.1);
+	--prodger-shadow-popover: 0 10px 24px rgba(30, 41, 59, 0.14), 0 2px 6px rgba(30, 41, 59, 0.08);
+
+	/* The accent as hsl(243.4, 75.4%, 58.8%), the pieces Vikunja builds --primary from */
+	--primary-h: 243.4deg;
+	--primary-s: 75.4%;
+	--primary-l: 58.8%;
+}
+
+/* Vikunja variables set from the tokens. Both selectors, so they beat Vikunja's own dark block */
+html:root,
+html:root.dark {
+	--site-background: var(--prodger-surface);
+	--white: var(--prodger-card);
+	--border: var(--prodger-border);
+	--card-border-color: var(--prodger-border);
+	--text: var(--prodger-text);
+	--text-strong: var(--prodger-text);
+	--text-muted: var(--prodger-text-muted);
+	--shadow-xs: var(--prodger-shadow-raised);
+	--shadow-sm: var(--prodger-shadow-raised);
+	--shadow-md: var(--prodger-shadow-popover);
+	--shadow-lg: var(--prodger-shadow-popover);
+}
+
+@media screen {
+	html:root.dark {
+		--prodger-surface: #252830;
+		--prodger-card: #2d313b;
+		--prodger-chip: #3a3f4b;
+		--prodger-chip-strong: #3a3f4b;
+		--prodger-border: #3d424e;
+		--prodger-text: #f1f5f9;
+		--prodger-text-muted: #a9b4c4;
+		--prodger-accent: #a5b4fc;
+		--prodger-on-accent: #1b2447;
+		--prodger-ring: #8590a3;
+
+		--prodger-priority-1: var(--prodger-priority-1-on-dark);
+		--prodger-priority-2: var(--prodger-priority-2-on-dark);
+		--prodger-priority-3: var(--prodger-priority-3-on-dark);
+		--prodger-priority-4: var(--prodger-priority-4-on-dark);
+		--prodger-priority-5: var(--prodger-priority-5-on-dark);
+
+		--prodger-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.4);
+		--prodger-shadow-popover: 0 10px 24px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
+
+		/* The accent as hsl(229.4, 94%, 82%) */
+		--primary-h: 229.4deg;
+		--primary-s: 94%;
+		--primary-l: 82%;
+		--switch-view-active-background: #4f46e5;
+		--grey-100: var(--prodger-surface);
+	}
+
+	html:root.dark .button:not(.is-danger) {
+		--button-text-color: var(--prodger-on-accent);
+	}
+}
+
+/* Cards on a coloured background with light text keep the dark chip, so they take the dark priority colours */
+html .has-light-text {
+	--prodger-priority-1: var(--prodger-priority-1-on-dark);
+	--prodger-priority-2: var(--prodger-priority-2-on-dark);
+	--prodger-priority-3: var(--prodger-priority-3-on-dark);
+	--prodger-priority-4: var(--prodger-priority-4-on-dark);
+	--prodger-priority-5: var(--prodger-priority-5-on-dark);
+}
+
+/* Priority label text, one colour per level. PriorityLabel.vue only groups them into three classes */
+html .priority-label[data-priority="1"] { color: var(--prodger-priority-1); }
+html .priority-label[data-priority="2"] { color: var(--prodger-priority-2); }
+html .priority-label[data-priority="3"] { color: var(--prodger-priority-3); }
+html .priority-label[data-priority="4"] { color: var(--prodger-priority-4); }
+html .priority-label[data-priority="5"] { color: var(--prodger-priority-5); }
+
+/* List rows: a round check circle whose ring carries the priority colour */
+html .task.single-task {
+	--task-ring: var(--prodger-ring);
+	border-radius: var(--prodger-radius-md);
+	padding: var(--prodger-space-1) var(--prodger-space-3);
+}
+html .single-task[data-priority="1"] { --task-ring: var(--prodger-priority-1); }
+html .single-task[data-priority="2"] { --task-ring: var(--prodger-priority-2); }
+html .single-task[data-priority="3"] { --task-ring: var(--prodger-priority-3); }
+html .single-task[data-priority="4"] { --task-ring: var(--prodger-priority-4); }
+html .single-task[data-priority="5"] { --task-ring: var(--prodger-priority-5); }
+
+html .task.single-task:hover {
+	background-color: var(--prodger-surface);
+}
+
+html .single-task .fancy-checkbox__icon {
+	box-sizing: border-box;
+	border: 2px solid var(--task-ring);
+	border-radius: 50%;
+	background: color-mix(in srgb, var(--task-ring) 8%, transparent);
+	transition: background-color 0.2s ease;
+}
+
+/* The round border replaces the square outline, the tick shrinks to sit inside the circle */
+html .single-task .fancy-checkbox__icon path:not(.fancy-checkbox__dash) {
+	stroke: none;
+}
+
+html .single-task .fancy-checkbox__icon polyline {
+	stroke: var(--task-ring);
+	transform: scale(0.7);
+	transform-origin: 9px 9px;
+}
+
+html .single-task .fancy-checkbox:hover input:not(:disabled, :checked) + .fancy-checkbox__icon {
+	background: color-mix(in srgb, var(--task-ring) 22%, transparent);
+}
+
+html .single-task .fancy-checkbox input:checked + .fancy-checkbox__icon {
+	background: var(--task-ring);
+}
+
+html .single-task .fancy-checkbox input:checked + .fancy-checkbox__icon polyline {
+	stroke: var(--prodger-card);
+}
+
+/* Kanban: cards, chips and columns */
+html .kanban .task {
+	border-radius: var(--prodger-radius-md);
+	box-shadow: var(--prodger-shadow-raised);
+	border: 1px solid var(--prodger-border);
+}
+
+html .kanban .task > .p-2 {
+	padding: var(--prodger-space-2) var(--prodger-space-3);
+}
+
+html .kanban .task .footer .icon,
+html .kanban .task .due-date,
+html .kanban .task .priority-label {
+	background: var(--prodger-chip);
+	border-radius: var(--prodger-radius-sm);
+}
+
+html .kanban .bucket {
+	border-radius: var(--prodger-radius-lg);
+}
+
+html .kanban .bucket .task-item {
+	padding: var(--prodger-space-1) var(--prodger-space-2);
+}
+
+/* Task detail: the sidebar is a card, its controls take the small radius */
+html .task-view .task-sidebar {
+	padding: var(--prodger-space-3);
+	background: var(--prodger-card);
+	border-radius: var(--prodger-radius-md);
+	/* A ring, not a border, so the sidebar keeps the width its 19rem container query needs */
+	box-shadow: 0 0 0 1px var(--prodger-border), var(--prodger-shadow-raised);
+}
+
+html .task-view .toolbar-icon-button,
+html .task-view .property-value-button {
+	border-radius: var(--prodger-radius-sm);
+}
+
+html .is-modal .task-view {
+	border-radius: var(--prodger-radius-lg);
+	box-shadow: var(--prodger-shadow-popover);
+}
+
+/* Labels and chips share the small radius */
+html .tag:not(body) {
+	border-radius: var(--prodger-radius-sm);
+}

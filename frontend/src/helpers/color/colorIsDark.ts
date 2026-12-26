@@ -11,6 +11,11 @@ export function colorIsDark(color: string | undefined) {
 		color = '#' + color
 	}
 
+	// The API accepts three-digit hex colours and stores them as given
+	if (color.length === 4) {
+		color = '#' + [...color.substring(1)].map(c => c + c).join('')
+	}
+
 	const rgb = parseInt(color.substring(1, 7), 16)   // convert rrggbb to decimal
 	const r = (rgb >> 16) & 0xff  // extract red
 	const g = (rgb >> 8) & 0xff  // extract green
