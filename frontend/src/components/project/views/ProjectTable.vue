@@ -359,6 +359,7 @@
 import {computed, ref, type ComponentPublicInstance, type Ref, watch} from 'vue'
 
 import {useStorage} from '@vueuse/core'
+import {ACTIVE_COLUMNS_DEFAULT, ACTIVE_COLUMNS_STORAGE_NAME} from './tableColumns'
 
 import ProjectWrapper from '@/components/project/ProjectWrapper.vue'
 import Done from '@/components/misc/Done.vue'
@@ -411,30 +412,11 @@ const canWrite = computed(() => typeof project.value?.max_permission === 'number
 const columnsTrigger = ref<ComponentPublicInstance | null>(null)
 const columnsTriggerEl = computed<HTMLElement | null>(() => (columnsTrigger.value?.$el as HTMLElement) ?? null)
 
-const ACTIVE_COLUMNS_DEFAULT = {
-	index: true,
-	done: true,
-	project: false,
-	title: true,
-	priority: false,
-	labels: true,
-	assignees: true,
-	dueDate: true,
-	startDate: false,
-	endDate: false,
-	percentDone: false,
-	created: false,
-	updated: false,
-	createdBy: false,
-	doneAt: false,
-	commentCount: false,
-}
-
 const SORT_BY_DEFAULT: SortBy = {
 	index: 'desc',
 }
 
-const activeColumns = useStorage('tableViewColumns', {...ACTIVE_COLUMNS_DEFAULT})
+const activeColumns = useStorage(ACTIVE_COLUMNS_STORAGE_NAME, {...ACTIVE_COLUMNS_DEFAULT})
 const sortBy = useStorage<SortBy>('tableViewSortBy', {...SORT_BY_DEFAULT})
 
 const taskList = useTaskList(

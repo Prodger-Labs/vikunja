@@ -23,13 +23,8 @@
 		>
 		<div class="p-2">
 			<div class="tw:flex tw:justify-between">
+				<!-- No Done badge (the title already shows it and the Done column says it) and no #index: both only cost a line. -->
 				<span class="task-id">
-					<Done
-						class="kanban-card__done"
-						:is-done="task.done"
-						variant="small"
-					/>
-					{{ getTaskIdentifier(task) }}
 					<span
 						v-if="showTaskPosition"
 						class="tw:text-red-600 tw:ps-2"
@@ -144,12 +139,11 @@ import {useGlobalNow} from '@/composables/useGlobalNow'
 import PriorityLabel from '@/components/tasks/partials/PriorityLabel.vue'
 import OverdueIndicator from '@/components/tasks/partials/OverdueIndicator.vue'
 import ProgressBar from '@/components/misc/ProgressBar.vue'
-import Done from '@/components/misc/Done.vue'
 import Labels from '@/components/tasks/partials/Labels.vue'
 import ChecklistSummary from './ChecklistSummary.vue'
 import CommentCount from './CommentCount.vue'
 
-import {getHexColor, getTaskIdentifier, isRecurringTask} from '@/helpers/task'
+import {getHexColor, isRecurringTask} from '@/helpers/task'
 import {getDisplayName} from '@/helpers/user'
 import type {Task as ITask} from '@/client/generated'
 import type {TaskResponse} from '@/client/queries/tasks'

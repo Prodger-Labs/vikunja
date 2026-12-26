@@ -26,7 +26,8 @@ export interface GanttFilters {
 	showTasksWithoutDates: boolean
 }
 
-const DEFAULT_SHOW_TASKS_WITHOUT_DATES = false
+// Shown by default: with them hidden, a project lost 4 of its 15 tasks from the chart and nothing said so.
+const DEFAULT_SHOW_TASKS_WITHOUT_DATES = true
 
 const DEFAULT_DATEFROM_DAY_OFFSET = -15
 const DEFAULT_DATETO_DAY_OFFSET = +55
@@ -42,13 +43,16 @@ function getDefaultDateTo() {
 }
 
 // FIXME: use zod for this
-function ganttRouteToFilters(route: Partial<RouteLocationNormalized>, projectId: number, viewId: number): GanttFilters {
+export function ganttRouteToFilters(route: Partial<RouteLocationNormalized>, projectId: number, viewId: number): GanttFilters {
 	return {
 		projectId,
 		viewId,
 		dateFrom: parseDateProp(route.query?.dateFrom as DateKebab) || getDefaultDateFrom(),
 		dateTo: parseDateProp(route.query?.dateTo as DateKebab) || getDefaultDateTo(),
-		showTasksWithoutDates: parseBooleanProp(route.query?.showTasksWithoutDates as string) || DEFAULT_SHOW_TASKS_WITHOUT_DATES,
+		// Only an absent parameter takes the default: 'false' must stay false now that the default is true.
+		showTasksWithoutDates: route.query?.showTasksWithoutDates === undefined
+			? DEFAULT_SHOW_TASKS_WITHOUT_DATES
+			: parseBooleanProp(route.query.showTasksWithoutDates as string),
 	}
 }
 
@@ -57,7 +61,7 @@ function ganttGetDefaultFilters(projectId: number, viewId: number): GanttFilters
 }
 
 // FIXME: use zod for this
-function ganttFiltersToRoute(filters: GanttFilters) {
+export function ganttFiltersToRoute(filters: GanttFilters) {
 	let query: Record<string, string> = {}
 	if (
 		filters.dateFrom !== getDefaultDateFrom() ||
@@ -69,7 +73,7 @@ function ganttFiltersToRoute(filters: GanttFilters) {
 		}
 	}
 
-	if (filters.showTasksWithoutDates) {
+	if (filters.showTasksWithoutDates !== DEFAULT_SHOW_TASKS_WITHOUT_DATES) {
 		query.showTasksWithoutDates = String(filters.showTasksWithoutDates)
 	}
 

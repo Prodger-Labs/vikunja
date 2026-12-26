@@ -132,6 +132,14 @@ function mountCard(task: TaskResponse) {
 }
 
 describe('KanbanCard', () => {
+	it('shows neither a Done badge nor the task index', () => {
+		const wrapper = mountCard(normalizeTask({id: 15, index: 15, project_id: 1, title: 'Ship release notes', done: true}))
+
+		expect(wrapper.find('.kanban-card__done').exists()).toBe(false)
+		expect(wrapper.find('.task-id').text()).not.toMatch(/#?15/)
+		expect(wrapper.text()).toContain('Ship release notes')
+	})
+
 	beforeEach(() => {
 		setActivePinia(createPinia())
 		sdk.patchTasksRead.mockReset()

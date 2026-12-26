@@ -153,7 +153,7 @@
 					<rect
 						:x="getBarX(bar) + 2"
 						:y="4"
-						:width="getBarWidth(bar) - 4"
+						:width="Math.max(getBarWidth(bar) - 4, 0)"
 						:height="32"
 						:rx="4"
 					/>

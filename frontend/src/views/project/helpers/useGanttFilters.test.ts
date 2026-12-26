@@ -33,7 +33,7 @@ vi.mock('@/composables/useIncludeSubprojects', () => ({
 	useIncludeSubprojects: () => ({includeSubprojects: ref(false), fromView: ref(false), queryParam: ref(undefined)}),
 }))
 
-import {useGanttFilters} from './useGanttFilters'
+import {useGanttFilters, ganttRouteToFilters, ganttFiltersToRoute} from './useGanttFilters'
 
 function routeRef(route: Partial<RouteLocationNormalized>): Ref<RouteLocationNormalized> {
 	return ref(reactive(route)) as unknown as Ref<RouteLocationNormalized>
@@ -68,5 +68,23 @@ describe('useGanttFilters', () => {
 
 		expect(filters.value.dateFrom).toBe(new Date(2024, 0, 1).toISOString())
 		expect(filters.value.dateTo).toBe(new Date(2024, 1, 1).toISOString())
+	})
+
+	// Tasks with no date are 4 of 15 in a typical project and were hidden with no hint.
+	describe('tasks without dates', () => {
+		it('are shown when the url says nothing', () => {
+			expect(ganttRouteToFilters({query: {}}, 5, 2759).showTasksWithoutDates).toBe(true)
+		})
+
+		it('can still be hidden from the url', () => {
+			expect(ganttRouteToFilters({query: {showTasksWithoutDates: 'false'}}, 5, 2759).showTasksWithoutDates).toBe(false)
+			expect(ganttRouteToFilters({query: {showTasksWithoutDates: 'true'}}, 5, 2759).showTasksWithoutDates).toBe(true)
+		})
+
+		it('write nothing to the url while shown, and false while hidden', () => {
+			const shown = ganttRouteToFilters({query: {}}, 5, 2759)
+			expect(ganttFiltersToRoute(shown).query).not.toHaveProperty('showTasksWithoutDates')
+			expect(ganttFiltersToRoute({...shown, showTasksWithoutDates: false}).query).toMatchObject({showTasksWithoutDates: 'false'})
+		})
 	})
 })
