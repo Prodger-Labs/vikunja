@@ -325,7 +325,7 @@ test.describe('Link share: quick add magic labels', () => {
 		await expect(page.locator('h1.title')).toContainText(projects[0].title)
 
 		const addTaskInput = page.locator('.input[placeholder="Add a task…"]')
-		await addTaskInput.fill('New task via share *unknownlabel')
+		await addTaskInput.fill('New task via share @unknownlabel')
 		await addTaskInput.press('Enter')
 
 		// Link shares may not create labels: the label is skipped with an error, the task is still created.

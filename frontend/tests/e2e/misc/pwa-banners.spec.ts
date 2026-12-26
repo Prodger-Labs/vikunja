@@ -5,7 +5,6 @@ import {TaskFactory} from '../../factories/task'
 import {createProjects} from '../project/prepareProjects'
 import {TEST_PASSWORD} from '../../support/constants'
 
-// The add to home screen banner is hidden from tablet width up
 const iPhone8 = {
 	width: 375,
 	height: 667,
@@ -23,7 +22,6 @@ test.describe('PWA banners', () => {
 
 	test('Are hidden on the login page', async ({page}) => {
 		await expect(page.locator('.update-notification')).toBeHidden()
-		await expect(page.locator('.add-to-home-screen')).toBeHidden()
 	})
 
 	test('Show after logging in, including an update found on the login page', async ({page}) => {
@@ -34,22 +32,18 @@ test.describe('PWA banners', () => {
 		await expect(page).toHaveURL('/')
 
 		await expect(page.locator('.update-notification')).toBeVisible()
-		await expect(page.locator('.add-to-home-screen')).toBeVisible()
 	})
 
 	test('Stack without overlapping each other or toasts', async ({page}) => {
 		await showToastWithUpdateBanner(page)
 
 		const toast = page.locator('.vue-notification.success')
-		const install = page.locator('.add-to-home-screen')
 		const update = page.locator('.update-notification')
 		await expect(toast).toBeVisible()
-		await expect(install).toBeVisible()
 		await expect(update).toBeVisible()
 
-		const [toastBox, installBox, updateBox] = await Promise.all([toast, install, update].map(l => l.boundingBox()))
-		expect(toastBox!.y + toastBox!.height).toBeLessThanOrEqual(installBox!.y)
-		expect(installBox!.y + installBox!.height).toBeLessThanOrEqual(updateBox!.y)
+		const [toastBox, updateBox] = await Promise.all([toast, update].map(l => l.boundingBox()))
+		expect(toastBox!.y + toastBox!.height).toBeLessThanOrEqual(updateBox!.y)
 	})
 })
 

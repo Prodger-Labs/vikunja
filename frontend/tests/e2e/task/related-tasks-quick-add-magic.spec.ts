@@ -22,20 +22,20 @@ function relationTaskSearchResults(page) {
 }
 
 test.describe('Related tasks quick add magic', () => {
-	test('Applies a label parsed via *prefix to the new related task', async ({authenticatedPage: page}) => {
+	test('Applies a label parsed via @prefix to the new related task', async ({authenticatedPage: page}) => {
 		const project = (await ProjectFactory.create(1, {id: 1, title: 'Project A'}))[0]
 		await createDefaultViews(project.id)
 		const parent = (await TaskFactory.create(1, {id: 1, title: 'Parent task', project_id: project.id}, false))[0]
 
 		await page.goto(`/tasks/${parent.id}`)
 		const input = await openRelatedTasksForm(page)
-		await input.fill('Subtask one *Urgent')
+		await input.fill('Subtask one @Urgent')
 		await input.press('Enter')
 
 		const relatedTaskLink = page.locator('.task-relations .related-tasks .task a').filter({hasText: 'Subtask one'})
 		await expect(relatedTaskLink).toBeVisible({timeout: 10000})
-		// Quick add magic strips the *Urgent prefix from the title
-		await expect(relatedTaskLink).not.toContainText('*Urgent')
+		// Quick add magic strips the @Urgent prefix from the title
+		await expect(relatedTaskLink).not.toContainText('@Urgent')
 
 		await relatedTaskLink.click()
 		await expect(page).toHaveURL(/\/tasks\/\d+/)
@@ -65,7 +65,7 @@ test.describe('Related tasks quick add magic', () => {
 		await expect(page.locator('.task-view .property-priority select').last()).toHaveValue('4', {timeout: 10000})
 	})
 
-	test('Creates the related task in another project via +project prefix', async ({authenticatedPage: page}) => {
+	test('Creates the related task in another project via #project prefix', async ({authenticatedPage: page}) => {
 		const projectA = (await ProjectFactory.create(1, {id: 1, title: 'Source'}))[0]
 		await createDefaultViews(projectA.id)
 		const projectB = (await ProjectFactory.create(1, {id: 2, title: 'TargetProject'}, false))[0]
@@ -74,12 +74,12 @@ test.describe('Related tasks quick add magic', () => {
 
 		await page.goto(`/tasks/${parent.id}`)
 		const input = await openRelatedTasksForm(page)
-		await input.fill('Cross task +TargetProject')
+		await input.fill('Cross task #TargetProject')
 		await input.press('Enter')
 
 		const relatedTaskRow = page.locator('.task-relations .related-tasks .task').filter({hasText: 'Cross task'})
 		await expect(relatedTaskRow).toBeVisible({timeout: 10000})
-		await expect(relatedTaskRow.locator('a')).not.toContainText('+TargetProject')
+		await expect(relatedTaskRow.locator('a')).not.toContainText('#TargetProject')
 		// Cross-project marker shows the other project name
 		await expect(relatedTaskRow.locator('.different-project')).toContainText('TargetProject')
 	})

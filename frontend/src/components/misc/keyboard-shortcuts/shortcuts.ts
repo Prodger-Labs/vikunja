@@ -29,6 +29,10 @@ export const KEYBOARD_SHORTCUTS: ShortcutGroup[] = [
 				title: 'keyboardShortcuts.quickSearch',
 				...shortcutBindingToDisplay(SHORTCUTS.quickSearch),
 			},
+			{
+				title: 'keyboardShortcuts.newTask',
+				...shortcutBindingToDisplay(SHORTCUTS.newTask),
+			},
 		],
 	},
 	{

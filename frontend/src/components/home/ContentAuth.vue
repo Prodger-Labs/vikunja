@@ -64,6 +64,14 @@
 				</Modal>
 
 				<BaseButton
+					v-shortcut="SHORTCUTS.newTask"
+					class="is-sr-only"
+					tabindex="-1"
+					:aria-label="$t('keyboardShortcuts.newTask')"
+					@click="baseStore.setQuickActionsActive(true, {title: '', url: '', description: ''})"
+				/>
+
+				<BaseButton
 					v-shortcut="SHORTCUTS.showKeyboardShortcuts"
 					class="keyboard-shortcuts-button d-print-none"
 					@click="showKeyboardShortcuts()"

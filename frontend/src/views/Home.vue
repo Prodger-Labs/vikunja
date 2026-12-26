@@ -21,6 +21,7 @@
 		</Message>
 		<AddTask
 			class="is-max-width-desktop"
+			:autofocus="false"
 			@tasksAdded="updateTaskKey"
 		/>
 		<ImportHint v-if="tasksLoaded" />

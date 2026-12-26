@@ -76,7 +76,7 @@ export type UserSettings = Required<Omit<UserGeneralSettings, '$schema' | 'front
 export function defaultFrontendSettings(): FrontendSettings {
 	return {
 		play_sound_when_done: true,
-		quick_add_magic_mode: PrefixMode.Default,
+		quick_add_magic_mode: PrefixMode.Todoist,
 		color_schema: 'auto',
 		allow_icon_changes: true,
 		filter_id_used_on_overview: null,

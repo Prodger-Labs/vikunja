@@ -54,7 +54,7 @@ describe('useQuickAddTask', () => {
 		sdk.projectsUsersSearch.mockResolvedValue({data: {items: [{id: 3, username: 'jane'}]}})
 		sdk.tasksCreate.mockResolvedValue({data: {id: 7, title: 'Buy milk', project_id: 1}})
 
-		await quickAdd().createNewTask({title: 'Buy milk @jane', project_id: 1})
+		await quickAdd().createNewTask({title: 'Buy milk +jane', project_id: 1})
 
 		expect(sdk.tasksCreate).toHaveBeenCalledWith(expect.objectContaining({
 			body: expect.objectContaining({title: 'Buy milk'}),
@@ -65,7 +65,7 @@ describe('useQuickAddTask', () => {
 		sdk.tasksCreate.mockResolvedValue({data: {id: 7, title: 'Buy milk', project_id: 1}})
 		sdk.labelsCreate.mockRejectedValue({status: 500})
 
-		const task = await quickAdd().createNewTask({title: 'Buy milk *Urgent', project_id: 1})
+		const task = await quickAdd().createNewTask({title: 'Buy milk @Urgent', project_id: 1})
 
 		expect(task).toMatchObject({id: 7, title: 'Buy milk'})
 		expect(task.labels).toEqual([])
@@ -75,26 +75,26 @@ describe('useQuickAddTask', () => {
 	})
 
 	it('creates no label when the whole title is magic', async () => {
-		sdk.tasksCreate.mockResolvedValue({data: {id: 7, title: '*Urgent', project_id: 1}})
+		sdk.tasksCreate.mockResolvedValue({data: {id: 7, title: '@Urgent', project_id: 1}})
 
-		const task = await quickAdd().createNewTask({title: '*Urgent', project_id: 1})
+		const task = await quickAdd().createNewTask({title: '@Urgent', project_id: 1})
 
 		expect(sdk.tasksCreate).toHaveBeenCalledWith(expect.objectContaining({
-			body: expect.objectContaining({title: '*Urgent'}),
+			body: expect.objectContaining({title: '@Urgent'}),
 		}))
-		expect(task).toMatchObject({id: 7, title: '*Urgent'})
+		expect(task).toMatchObject({id: 7, title: '@Urgent'})
 		expect(sdk.labelsCreate).not.toHaveBeenCalled()
 		expect(sdk.taskLabelsCreate).not.toHaveBeenCalled()
 	})
 
 	it('keeps a title that is only a project prefix in the input project', async () => {
 		sdk.projectsList.mockResolvedValue({data: {items: [{id: 42, title: 'Other'}], total_pages: 1}})
-		sdk.tasksCreate.mockResolvedValue({data: {id: 7, title: '+Other', project_id: 1}})
+		sdk.tasksCreate.mockResolvedValue({data: {id: 7, title: '#Other', project_id: 1}})
 
-		await quickAdd().createNewTask({title: '+Other', project_id: 1})
+		await quickAdd().createNewTask({title: '#Other', project_id: 1})
 
 		expect(sdk.tasksCreate).toHaveBeenCalledWith(expect.objectContaining({
-			body: expect.objectContaining({title: '+Other', project_id: 1}),
+			body: expect.objectContaining({title: '#Other', project_id: 1}),
 		}))
 		expect(sdk.projectsUsersSearch).not.toHaveBeenCalled()
 		expect(sdk.labelsCreate).not.toHaveBeenCalled()
@@ -114,9 +114,9 @@ describe('useQuickAddTask', () => {
 		sdk.labelsCreate.mockRejectedValue({status: 500})
 
 		const result = await quickAdd().createNewTasksBulk([
-			{title: 'One *Urgent', project_id: 1},
-			{title: 'Two *Urgent', project_id: 1},
-			{title: 'Three *Urgent', project_id: 1},
+			{title: 'One @Urgent', project_id: 1},
+			{title: 'Two @Urgent', project_id: 1},
+			{title: 'Three @Urgent', project_id: 1},
 		])
 
 		expect(result.tasks).toHaveLength(3)
@@ -129,7 +129,7 @@ describe('useQuickAddTask', () => {
 		sdk.tasksBulkCreate.mockResolvedValue({data: {tasks: [{id: 7, title: 'Buy milk', project_id: 1}]}})
 		sdk.taskLabelsCreate.mockRejectedValue({status: 500})
 
-		const result = await quickAdd().createNewTasksBulk([{title: 'Buy milk *Urgent', project_id: 1}])
+		const result = await quickAdd().createNewTasksBulk([{title: 'Buy milk @Urgent', project_id: 1}])
 
 		expect(result.error).toBeNull()
 		expect(result.tasks[0]).toMatchObject({id: 7, title: 'Buy milk'})

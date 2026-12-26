@@ -407,8 +407,14 @@ const commands = computed<{ [key in COMMAND_TYPE]: Command }>(() => ({
 
 const placeholder = computed(() => selectedCmd.value?.placeholder || t('quickActions.placeholder'))
 
+// An empty prefill (the add task shortcut) stays where the user is; a shared page opens its task.
+let openAfterCreate = false
+
 watch(active, isActive => {
 	const prefill = baseStore.quickAddPrefill
+	if (isActive) {
+		openAfterCreate = prefill !== null && Boolean(prefill.title || prefill.url || prefill.description)
+	}
 	if (!isActive || prefill === null) {
 		return
 	}
@@ -701,7 +707,9 @@ async function newTask() {
 		return
 	}
 
-	await router.push({name: 'task.detail', params: {id: task.id}})
+	if (openAfterCreate || openTaskAfterCreate) {
+		await router.push({name: 'task.detail', params: {id: task.id}})
+	}
 }
 
 async function newProject() {

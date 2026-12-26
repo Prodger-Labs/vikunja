@@ -371,4 +371,15 @@ describe('normalizeUserSettings', () => {
 
 		expect(settings.frontend_settings.quick_add_default_reminders).toEqual([])
 	})
+
+	it('parses quick add magic in Todoist mode for a user who never chose a mode', () => {
+		expect(normalizeUserSettings({frontend_settings: {}}).frontend_settings.quick_add_magic_mode).toBe('todoist')
+		expect(normalizeUserSettings({}).frontend_settings.quick_add_magic_mode).toBe('todoist')
+	})
+
+	it.each(['vikunja', 'disabled'])('keeps a stored %s quick add magic mode', mode => {
+		const settings = normalizeUserSettings({frontend_settings: {quick_add_magic_mode: mode}})
+
+		expect(settings.frontend_settings.quick_add_magic_mode).toBe(mode)
+	})
 })
