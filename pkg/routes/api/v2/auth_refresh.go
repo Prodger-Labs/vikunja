@@ -36,7 +36,7 @@ func RegisterRefreshTokenRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID:   "auth-refresh-token",
 		Summary:       "Refresh user token",
-		Description:   "Exchanges the refresh-token cookie for a new short-lived JWT. The refresh token is rotated on every call, so the previous one stops working. A new HttpOnly refresh cookie is set on the response.",
+		Description:   "Exchanges the refresh-token cookie for a new short-lived JWT. The refresh token is rotated on every call. The previous one keeps working until its successor is presented, so a response that never arrived does not sign the client out. A new HttpOnly refresh cookie is set on the response.",
 		Method:        http.MethodPost,
 		Path:          "/user/token/refresh",
 		DefaultStatus: http.StatusOK,
@@ -56,7 +56,7 @@ func authRefreshToken(ctx context.Context, _ *struct{}) (*authTokenBody, error) 
 		return nil, translateDomainError(&models.ErrNoRefreshToken{})
 	}
 
-	result, err := auth.RefreshSession(cookie.Value)
+	result, err := auth.RefreshSessionFromCookie(cookie.Value)
 	if err != nil {
 		if auth.IsUnusableRefreshToken(err) {
 			auth.ClearRefreshTokenCookie(ec)

@@ -145,16 +145,24 @@ func TestSessions(t *testing.T) {
 		}
 	})
 
-	t.Run("Refresh with an already rotated token", func(t *testing.T) {
+	t.Run("Refresh with the previous token after a rotation", func(t *testing.T) {
 		e, err := setupTestEnv()
 		require.NoError(t, err)
 
 		first := httptest.NewRecorder()
 		require.NoError(t, apiv1.RefreshToken(e.NewContext(refreshTokenRequest("testtoken_session2"), first)))
 
-		// The loser of two concurrent refreshes must not delete the cookie the
-		// winner just set. Sequentially the rotated-away token no longer resolves
-		// to a session, so this is the not-found rather than the replay error.
+		// The previous token stays valid until its successor is presented, so a
+		// response that never arrived does not sign the client out. It hands out
+		// the same successor again.
+		again := httptest.NewRecorder()
+		require.NoError(t, apiv1.RefreshToken(e.NewContext(refreshTokenRequest("testtoken_session2"), again)))
+		assert.Equal(t, http.StatusOK, again.Code)
+		firstCookie, againCookie := recorderRefreshCookie(t, first), recorderRefreshCookie(t, again)
+		assert.Equal(t, firstCookie.Value, againCookie.Value)
+
+		// Once the successor is used, the previous token is dead and must not clear the cookie.
+		require.NoError(t, apiv1.RefreshToken(e.NewContext(refreshTokenRequest(firstCookie.Value), httptest.NewRecorder())))
 		rec := httptest.NewRecorder()
 		err = apiv1.RefreshToken(e.NewContext(refreshTokenRequest("testtoken_session2"), rec))
 		require.Error(t, err)
@@ -193,4 +201,15 @@ func TestSessions(t *testing.T) {
 		}
 		assert.True(t, foundRefreshCookie, "Expected a Set-Cookie header with the refresh token cookie")
 	})
+}
+
+func recorderRefreshCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == auth.RefreshTokenCookieName {
+			return c
+		}
+	}
+	t.Fatal("no refresh cookie on the response")
+	return nil
 }

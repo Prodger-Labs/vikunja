@@ -65,22 +65,14 @@ func TestHumaRefreshToken(t *testing.T) {
 		assert.ElementsMatch(t, []string{auth.RefreshTokenPathV1, auth.RefreshTokenPathV2}, refreshCookiePaths(rec))
 	})
 
-	t.Run("rotation invalidates the old token", func(t *testing.T) {
-		// session2 is a separate session so this case does not depend on the
-		// one above. The first refresh succeeds and rotates the token.
+	t.Run("rotation hands out a new token", func(t *testing.T) {
 		first := refreshRequest(e, "testtoken_session2")
 		require.Equal(t, http.StatusOK, first.Code, first.Body.String())
 		newCookie := refreshCookie(first)
 		require.NotNil(t, newCookie)
+		assert.NotEqual(t, "testtoken_session2", newCookie.Value)
 
-		// Replaying the now-rotated token must fail without touching the cookie:
-		// the loser of two concurrent refreshes must not delete the cookie the
-		// winner just set.
-		replay := refreshRequest(e, "testtoken_session2")
-		assert.Equal(t, http.StatusUnauthorized, replay.Code)
-		assert.Empty(t, refreshCookiePaths(replay), "a replayed refresh token must not clear the cookie")
-
-		// The freshly rotated token still works.
+		// The freshly rotated token works.
 		next := refreshRequest(e, newCookie.Value)
 		assert.Equal(t, http.StatusOK, next.Code, next.Body.String())
 	})
@@ -132,4 +124,42 @@ func TestRefreshRejectsWildcardPortOrigin(t *testing.T) {
 		e.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusUnauthorized, rec.Code, path)
 	}
+}
+
+// A refresh whose response never reaches the client (a dropped connection, a
+// cancelled page load) has already rotated the token on the server. The
+// client still holds the previous one, so that one must keep working until its
+// successor is presented, or the client is signed out for good.
+func TestHumaRefreshSurvivesALostResponse(t *testing.T) {
+	e, err := setupTestEnv()
+	require.NoError(t, err)
+
+	const original = "testtoken_session3"
+
+	lost := refreshRequest(e, original)
+	require.Equal(t, http.StatusOK, lost.Code, lost.Body.String())
+	lostCookie := refreshCookie(lost)
+	require.NotNil(t, lostCookie)
+
+	t.Run("the previous token still refreshes, with the same successor", func(t *testing.T) {
+		retry := refreshRequest(e, original)
+		require.Equal(t, http.StatusOK, retry.Code, retry.Body.String())
+		retryCookie := refreshCookie(retry)
+		require.NotNil(t, retryCookie)
+		assert.Equal(t, lostCookie.Value, retryCookie.Value, "a repeated refresh must hand out the same successor, so two concurrent ones agree")
+		assert.ElementsMatch(t, []string{auth.RefreshTokenPathV1, auth.RefreshTokenPathV2}, refreshCookiePaths(retry))
+	})
+
+	t.Run("the successor works and retires the previous token", func(t *testing.T) {
+		next := refreshRequest(e, lostCookie.Value)
+		require.Equal(t, http.StatusOK, next.Code, next.Body.String())
+		nextCookie := refreshCookie(next)
+		require.NotNil(t, nextCookie)
+		assert.NotEqual(t, lostCookie.Value, nextCookie.Value)
+
+		stale := refreshRequest(e, original)
+		assert.Equal(t, http.StatusUnauthorized, stale.Code, "a token two rotations old must not work")
+		assert.Contains(t, stale.Body.String(), `"code":16002`)
+		assert.Empty(t, refreshCookiePaths(stale), "a stale refresh token must not clear the cookie")
+	})
 }

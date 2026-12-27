@@ -132,3 +132,58 @@ func TestDeleteAllUserSessions(t *testing.T) {
 	// GHSA-4qvp-948j-4cgv: a request racing the transaction may have cached under beforeCommit.
 	assert.NotEqual(t, beforeCommit, cacheKey(), "must invalidate again once DispatchPending returns")
 }
+
+func TestRotateRefreshToken(t *testing.T) {
+	const original = "testtoken_session1" // see pkg/db/fixtures/sessions.yml
+
+	rotate := func(t *testing.T) (successor string, stale *Session) {
+		t.Helper()
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		defer s.Close()
+
+		stale, err := GetSessionByRefreshToken(s, original, false)
+		require.NoError(t, err)
+		successor, err = RotateRefreshToken(s, stale, original, false)
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		assert.NotEqual(t, original, successor)
+		return successor, stale
+	}
+
+	t.Run("the rotated-away token only finds the session when previous tokens are allowed", func(t *testing.T) {
+		successor, _ := rotate(t)
+		s := db.NewSession()
+		defer s.Close()
+
+		_, err := GetSessionByRefreshToken(s, original, false)
+		require.Error(t, err)
+		assert.True(t, IsErrSessionNotFound(err))
+
+		session, err := GetSessionByRefreshToken(s, original, true)
+		require.NoError(t, err)
+		assert.Equal(t, HashSessionToken(successor), session.TokenHash)
+		assert.NotEqual(t, HashSessionToken(original), session.TokenHash, "the caller tells a previous token from the current one by the hash")
+	})
+
+	t.Run("a concurrent rotation of the same token agrees on the successor", func(t *testing.T) {
+		successor, stale := rotate(t)
+		s := db.NewSession()
+		defer s.Close()
+
+		// stale still carries the hash the first rotation replaced, as the loser of a race would.
+		again, err := RotateRefreshToken(s, stale, original, true)
+		require.NoError(t, err)
+		assert.Equal(t, successor, again)
+	})
+
+	t.Run("without previousOK a concurrent rotation of the same token is a replay", func(t *testing.T) {
+		_, stale := rotate(t)
+		s := db.NewSession()
+		defer s.Close()
+
+		_, err := RotateRefreshToken(s, stale, original, false)
+		require.Error(t, err)
+		assert.True(t, IsErrSessionNotFound(err))
+	})
+}

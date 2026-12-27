@@ -4844,7 +4844,7 @@ export const tokenRenew = <ThrowOnError extends boolean = true>(options?: Option
 /**
  * Refresh user token
  *
- * Exchanges the refresh-token cookie for a new short-lived JWT. The refresh token is rotated on every call, so the previous one stops working. A new HttpOnly refresh cookie is set on the response.
+ * Exchanges the refresh-token cookie for a new short-lived JWT. The refresh token is rotated on every call. The previous one keeps working until its successor is presented, so a response that never arrived does not sign the client out. A new HttpOnly refresh cookie is set on the response.
  */
 export const authRefreshToken = <ThrowOnError extends boolean = true>(options?: Options<AuthRefreshTokenData, ThrowOnError>): RequestResult<AuthRefreshTokenResponses, AuthRefreshTokenErrors, ThrowOnError> => (options?.client ?? client).post<AuthRefreshTokenResponses, AuthRefreshTokenErrors, ThrowOnError>({ url: '/user/token/refresh', ...options });
 

@@ -409,13 +409,30 @@ type RefreshResult struct {
 // rotates the refresh token, fetches the user, and generates a new JWT.
 // It handles its own DB session (open/commit/rollback).
 //
+// A token that was already rotated away is refused. This is the strict form
+// the OAuth 2 token endpoint needs (a replay of a rotated token must fail).
+//
 // When the user can no longer authenticate, the session is deleted before
 // returning the error so the caller can handle cleanup (e.g. clearing cookies).
 func RefreshSession(rawRefreshToken string) (*RefreshResult, error) {
+	return refreshSession(rawRefreshToken, false)
+}
+
+// RefreshSessionFromCookie is RefreshSession for the browser cookie flow. The
+// previous token keeps working until its successor has been presented, so a
+// response that never reached the client (a dropped connection, a cancelled
+// page load) does not leave the client holding a token the server has already
+// rotated away, which signed it out for good. The repeat gets the same
+// successor back.
+func RefreshSessionFromCookie(rawRefreshToken string) (*RefreshResult, error) {
+	return refreshSession(rawRefreshToken, true)
+}
+
+func refreshSession(rawRefreshToken string, previousOK bool) (*RefreshResult, error) {
 	s := db.NewSession()
 	defer s.Close()
 
-	session, err := models.GetSessionByRefreshToken(s, rawRefreshToken)
+	session, err := models.GetSessionByRefreshToken(s, rawRefreshToken, previousOK)
 	if err != nil {
 		_ = s.Rollback()
 		if models.IsErrSessionNotFound(err) {
@@ -444,7 +461,7 @@ func RefreshSession(rawRefreshToken string) (*RefreshResult, error) {
 		return nil, err
 	}
 
-	newRawToken, err := models.RotateRefreshToken(s, session)
+	newRawToken, err := models.RotateRefreshToken(s, session, rawRefreshToken, previousOK)
 	if err != nil {
 		_ = s.Rollback()
 		if models.IsErrSessionNotFound(err) {

@@ -118,7 +118,7 @@ func RenewToken(c *echo.Context) (err error) {
 }
 
 // RefreshToken exchanges a valid refresh token (sent as an HttpOnly cookie) for
-// a new short-lived JWT. The refresh token is rotated on every call.
+// a new short-lived JWT. The refresh token is rotated on every call; the previous one keeps working until its successor is presented.
 // @Summary Refresh user token
 // @Description Exchanges the refresh token cookie for a new short-lived JWT.
 // @tags auth
@@ -132,7 +132,7 @@ func RefreshToken(c *echo.Context) (err error) {
 		return &models.ErrNoRefreshToken{}
 	}
 
-	result, err := auth.RefreshSession(cookie.Value)
+	result, err := auth.RefreshSessionFromCookie(cookie.Value)
 	if err != nil {
 		if auth.IsUnusableRefreshToken(err) {
 			auth.ClearRefreshTokenCookie(c)

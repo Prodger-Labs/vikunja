@@ -17,6 +17,8 @@
 package models
 
 import (
+	"crypto/hmac"
+	"crypto/sha512"
 	"encoding/hex"
 	"time"
 
@@ -125,17 +127,26 @@ func CreateSession(s *xorm.Session, userID int64, deviceInfo, ipAddress string, 
 }
 
 // GetSessionByRefreshToken finds a session by the SHA-256 hash of the provided token.
-func GetSessionByRefreshToken(s *xorm.Session, token string) (*Session, error) {
-	hash := HashSessionToken(token)
-	session := &Session{}
-	has, err := s.Where("token_hash = ?", hash).Get(session)
-	if err != nil {
-		return nil, err
+// With previousOK, a token that was just rotated away still finds its session
+// while its successor has not been presented yet (see nextRefreshToken). The
+// caller tells the two apart by comparing session.TokenHash with
+// HashSessionToken(token).
+func GetSessionByRefreshToken(s *xorm.Session, token string, previousOK bool) (*Session, error) {
+	candidates := []string{token}
+	if previousOK {
+		candidates = append(candidates, nextRefreshToken(token))
 	}
-	if !has {
-		return nil, &ErrSessionNotFound{}
+	for _, candidate := range candidates {
+		session := &Session{}
+		has, err := s.Where("token_hash = ?", HashSessionToken(candidate)).Get(session)
+		if err != nil {
+			return nil, err
+		}
+		if has {
+			return session, nil
+		}
 	}
-	return session, nil
+	return nil, &ErrSessionNotFound{}
 }
 
 // GetSessionByID finds a session by its UUID.
@@ -204,14 +215,40 @@ func UpdateSessionLastActive(s *xorm.Session, sessionID string) error {
 	return err
 }
 
-// RotateRefreshToken atomically replaces the session's refresh token hash.
-// The WHERE clause includes the old hash so that concurrent refreshes with the
-// same token cannot both succeed — only the first UPDATE matches a row; the
-// second sees 0 affected rows and returns ErrSessionNotFound.
-func RotateRefreshToken(s *xorm.Session, session *Session) (newRawToken string, err error) {
-	newRawToken, newHash, err := generateHashedToken()
-	if err != nil {
-		return "", err
+// nextRefreshToken is the token that replaces the given one when a session is
+// refreshed. It is derived from the old token and the server secret rather than
+// drawn at random, so the same old token always yields the same successor.
+//
+// That is what lets a client whose refresh response was lost (a dropped
+// connection, a cancelled page load) try again with the token it still holds:
+// the server has already stored the successor's hash, so it recognises the old
+// token, hands out the same successor and the client is back in step. Two
+// concurrent refreshes with one token agree on the successor for the same
+// reason. The old token stops working once its successor has been presented and
+// rotated in turn. HMAC-SHA512 under the server secret keeps the successor as
+// unpredictable as a random token to anyone without the secret.
+func nextRefreshToken(token string) string {
+	mac := hmac.New(sha512.New, []byte(config.ServiceSecret.GetString()))
+	mac.Write([]byte("vikunja/session/next-refresh-token\x00"))
+	mac.Write([]byte(token))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// RotateRefreshToken atomically replaces the session's refresh token hash with
+// that of nextRefreshToken(presentedToken) and returns the new raw token.
+//
+// The WHERE clause includes the old hash so a concurrent refresh cannot
+// overwrite another's rotation. If the presented token was already rotated
+// away by a request that stored the same successor, and previousOK is set, the
+// successor is returned as is. Anything else (the session moved on to a
+// different token, or previousOK is not set) is a replay and returns
+// ErrSessionNotFound.
+func RotateRefreshToken(s *xorm.Session, session *Session, presentedToken string, previousOK bool) (newRawToken string, err error) {
+	newRawToken = nextRefreshToken(presentedToken)
+	newHash := HashSessionToken(newRawToken)
+
+	if previousOK && session.TokenHash == newHash {
+		return newRawToken, nil
 	}
 
 	affected, err := s.Where("id = ? AND token_hash = ?", session.ID, session.TokenHash).
@@ -221,7 +258,13 @@ func RotateRefreshToken(s *xorm.Session, session *Session) (newRawToken string, 
 		return "", err
 	}
 	if affected == 0 {
-		// Another request already rotated this token — reject the replay.
+		current, err := GetSessionByID(s, session.ID)
+		if err != nil {
+			return "", err
+		}
+		if previousOK && current.TokenHash == newHash {
+			return newRawToken, nil
+		}
 		return "", &ErrSessionNotFound{}
 	}
 	return newRawToken, nil
